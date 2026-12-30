@@ -716,6 +716,7 @@ class S3:
             local dir: a relative or absolute directory path in the local file system
         """
         try:
+            import boto3
             s3 = boto3.resource('s3', aws_access_key_id=self.aws_access_key_id,
                                 aws_secret_access_key=self.aws_secret_access_key)
 
