@@ -24,6 +24,26 @@ import json
 import numpy as np
 from module.patch_inference import PatchBasedYOLOInference, load_patch_based_config
 
+# A prediction of the right class counts as a correct detection only with at least this IoU
+DEFAULT_MATCH_IOU_THRESHOLD = 0.5
+
+
+def parse_iou_value(value):
+    """Return an IoU written as "45%", 45 or 0.45 as a fraction (0.45), or None if it can't be read."""
+    try:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.endswith('%'):
+                return float(text[:-1]) / 100
+            value = float(text)
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    if value != value:  # NaN
+        return None
+    return value / 100 if value > 1 else value
+
+
 class IVAValidationPipeline:
     def __init__(self, iva_validation_config_dict, gt_report_config_dict):
         self.inference_config_dict = iva_validation_config_dict
@@ -36,6 +56,7 @@ class IVAValidationPipeline:
         self.url = self.inference_config_dict.get('url')
         self.url_key = self.inference_config_dict.get('url_key')
         self.confidence_threshold = self.inference_config_dict.get('confidence_threshold')
+        self.match_iou_threshold = float(self.inference_config_dict.get('match_iou_threshold', DEFAULT_MATCH_IOU_THRESHOLD))
         
         # Check if patch-based inference is enabled in IVA validation config
         patch_based_inference_setting = self.inference_config_dict.get('patch_based_inference', 'False')
@@ -4291,6 +4312,7 @@ class IVAValidationPipeline:
     def calculate_validation_metrics(self, validation_results):
         """Calculate TP, FP, FN, TN metrics - Fixed logic for object detection"""
         tp = fp = fn = tn = 0
+        match_iou_threshold = getattr(self, 'match_iou_threshold', DEFAULT_MATCH_IOU_THRESHOLD)
         total_predictions = 0  # Count total predictions made
         
         # Count unique predictions - simpler approach
@@ -4372,8 +4394,9 @@ class IVAValidationPipeline:
                     
                     # Match prediction to ground truth if both exist
                     if pred_class_valid and pred_class != '':
-                        # Match prediction to ground truth
-                        if pred_class == gt_class:
+                        # Match prediction to ground truth: same class and enough overlap
+                        iou_value = parse_iou_value(result.get('iou_threshold'))
+                        if pred_class == gt_class and iou_value is not None and iou_value >= match_iou_threshold:
                             # Find first unmatched GT of this class
                             for gt_obj in gt_objects:
                                 if gt_obj['class'] == gt_class and not gt_obj['matched']:
